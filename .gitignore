@@ -1,0 +1,16 @@
+node_modules
+.next
+dist
+coverage
+.turbo
+.pnpm-store
+.pytest_cache
+.codex-bin
+*.tsbuildinfo
+.env
+.venv
+__pycache__
+*.pyc
+*.db
+packages/database/prisma/dev.db
+apps/ml-service/models/*.joblib

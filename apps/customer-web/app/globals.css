@@ -1,0 +1,17 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body {
+  min-height: 100%;
+  background: #f5f7f8;
+  color: #18212f;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}

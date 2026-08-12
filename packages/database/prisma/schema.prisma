@@ -1,0 +1,446 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CUSTOMER
+  FRAUD_ANALYST
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  LOCKED
+  CLOSED
+}
+
+enum TransactionStatus {
+  PENDING
+  PROCESSING
+  REQUIRE_OTP
+  UNDER_REVIEW
+  COMPLETED
+  BLOCKED
+  FAILED
+  CANCELLED
+}
+
+enum RiskLevel {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum RiskDecision {
+  APPROVE
+  REQUIRE_OTP
+  HOLD
+  BLOCK
+}
+
+enum LedgerEntryType {
+  DEBIT
+  CREDIT
+}
+
+enum FraudAlertStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+enum FraudCaseStatus {
+  NEW
+  ASSIGNED
+  INVESTIGATING
+  CONFIRMED_FRAUD
+  FALSE_POSITIVE
+  RESOLVED
+}
+
+enum RuleSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum RuleAction {
+  NONE
+  OTP
+  HOLD
+  BLOCK
+}
+
+enum ListEntryType {
+  ACCOUNT
+  CUSTOMER
+  DEVICE
+  IP
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  role         UserRole
+  displayName  String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  customerProfile CustomerProfile?
+  employeeProfile EmployeeProfile?
+  sessions        LoginSession[]
+  devices         Device[]
+  auditLogs       AuditLog[]
+}
+
+model CustomerProfile {
+  id                  String   @id @default(uuid())
+  userId              String   @unique
+  customerNumber      String   @unique
+  riskScore           Int      @default(0)
+  previousAlertCount  Int      @default(0)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user       User                      @relation(fields: [userId], references: [id])
+  accounts   BankAccount[]
+  beneficiaries Beneficiary[]
+  transactions Transaction[]
+  profile    CustomerBehaviorProfile?
+  alerts     FraudAlert[]
+  cases      FraudCase[]
+}
+
+model EmployeeProfile {
+  id         String   @id @default(uuid())
+  userId     String   @unique
+  employeeNo String   @unique
+  title      String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+}
+
+model BankAccount {
+  id             String        @id @default(uuid())
+  customerId     String
+  accountNumber  String        @unique
+  accountName    String
+  balance        Decimal       @db.Decimal(18, 0)
+  currency       String        @default("VND")
+  status         AccountStatus @default(ACTIVE)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  customer             CustomerProfile  @relation(fields: [customerId], references: [id])
+  sentTransactions     Transaction[]    @relation("SenderAccount")
+  receivedTransactions Transaction[]    @relation("ReceiverAccount")
+  ledgerEntries        LedgerEntry[]
+  beneficiaries        Beneficiary[]
+
+  @@index([customerId])
+}
+
+model Beneficiary {
+  id             String   @id @default(uuid())
+  customerId     String
+  accountId      String?
+  accountNumber  String
+  nickname       String
+  transactionCount Int    @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  customer CustomerProfile @relation(fields: [customerId], references: [id])
+  account  BankAccount?    @relation(fields: [accountId], references: [id])
+
+  @@unique([customerId, accountNumber])
+}
+
+model Transaction {
+  id                    String            @id @default(uuid())
+  transactionCode        String            @unique
+  customerId             String
+  senderAccountId        String
+  receiverAccountId      String?
+  receiverAccountNumber  String
+  amount                 Decimal           @db.Decimal(18, 0)
+  currency               String            @default("VND")
+  description            String
+  channel                String            @default("WEB")
+  status                 TransactionStatus @default(PENDING)
+  idempotencyKey         String
+  deviceId               String?
+  ipAddress              String?
+  country                String?
+  city                   String?
+  latitude               Decimal?          @db.Decimal(10, 6)
+  longitude              Decimal?          @db.Decimal(10, 6)
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
+  completedAt            DateTime?
+
+  customer        CustomerProfile       @relation(fields: [customerId], references: [id])
+  senderAccount   BankAccount           @relation("SenderAccount", fields: [senderAccountId], references: [id])
+  receiverAccount BankAccount?          @relation("ReceiverAccount", fields: [receiverAccountId], references: [id])
+  ledger          LedgerTransaction?
+  riskResult      TransactionRiskResult?
+  otpRequests     OtpRequest[]
+  alerts          FraudAlert[]
+  evaluations     FraudRuleEvaluation[]
+
+  @@unique([customerId, idempotencyKey])
+  @@index([createdAt])
+  @@index([status])
+  @@index([senderAccountId])
+  @@index([receiverAccountId])
+}
+
+model LedgerTransaction {
+  id            String            @id @default(uuid())
+  transactionId String            @unique
+  status        TransactionStatus
+  createdAt     DateTime          @default(now())
+  postedAt      DateTime?
+
+  transaction Transaction   @relation(fields: [transactionId], references: [id])
+  entries     LedgerEntry[]
+}
+
+model LedgerEntry {
+  id                  String          @id @default(uuid())
+  ledgerTransactionId String
+  accountId           String
+  entryType           LedgerEntryType
+  amount              Decimal         @db.Decimal(18, 0)
+  currency            String          @default("VND")
+  createdAt           DateTime        @default(now())
+
+  ledgerTransaction LedgerTransaction @relation(fields: [ledgerTransactionId], references: [id])
+  account           BankAccount       @relation(fields: [accountId], references: [id])
+}
+
+model Device {
+  id             String   @id @default(uuid())
+  userId         String
+  deviceId       String
+  label          String
+  trusted        Boolean  @default(false)
+  firstSeenAt    DateTime @default(now())
+  lastSeenAt     DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([userId, deviceId])
+}
+
+model LoginSession {
+  id           String   @id @default(uuid())
+  userId       String
+  refreshHash  String
+  deviceId     String?
+  ipAddress    String?
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+}
+
+model OtpRequest {
+  id             String   @id @default(uuid())
+  transactionId  String
+  otpHash        String
+  expiresAt      DateTime
+  attempts       Int      @default(0)
+  verifiedAt     DateTime?
+  createdAt      DateTime @default(now())
+
+  transaction Transaction @relation(fields: [transactionId], references: [id])
+}
+
+model FraudRule {
+  id          String       @id @default(uuid())
+  code        String       @unique
+  name        String
+  description String
+  condition   Json
+  score       Int
+  severity    RuleSeverity
+  action      RuleAction   @default(NONE)
+  enabled     Boolean      @default(true)
+  priority    Int
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  deletedAt   DateTime?
+
+  evaluations FraudRuleEvaluation[]
+}
+
+model FraudRuleEvaluation {
+  id            String   @id @default(uuid())
+  transactionId String
+  fraudRuleId   String
+  score         Int
+  reason        String
+  createdAt     DateTime @default(now())
+
+  transaction Transaction @relation(fields: [transactionId], references: [id])
+  rule        FraudRule   @relation(fields: [fraudRuleId], references: [id])
+}
+
+model TransactionRiskResult {
+  id               String       @id @default(uuid())
+  transactionId    String       @unique
+  ruleScore        Int
+  behaviorScore    Int
+  mlScore          Int
+  finalRiskScore   Int
+  riskLevel        RiskLevel
+  decision         RiskDecision
+  reasons          Json
+  triggeredRules   Json
+  modelVersion     String?
+  processingTimeMs Int
+  createdAt        DateTime     @default(now())
+
+  transaction     Transaction       @relation(fields: [transactionId], references: [id])
+  modelPrediction ModelPrediction?
+
+  @@index([riskLevel])
+}
+
+model ModelPrediction {
+  id              String   @id @default(uuid())
+  riskResultId    String   @unique
+  fraudProbability Decimal  @db.Decimal(5, 4)
+  modelVersion    String
+  topFeatures     Json
+  latencyMs       Int
+  createdAt       DateTime @default(now())
+
+  riskResult TransactionRiskResult @relation(fields: [riskResultId], references: [id])
+}
+
+model FraudAlert {
+  id            String           @id @default(uuid())
+  transactionId String
+  customerId    String
+  title         String
+  description   String
+  riskLevel     RiskLevel
+  status        FraudAlertStatus @default(OPEN)
+  assignedToId  String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  transaction Transaction     @relation(fields: [transactionId], references: [id])
+  customer    CustomerProfile @relation(fields: [customerId], references: [id])
+  cases       FraudCase[]
+
+  @@index([status])
+  @@index([riskLevel])
+}
+
+model FraudCase {
+  id          String          @id @default(uuid())
+  alertId     String?
+  customerId  String
+  title       String
+  status      FraudCaseStatus @default(NEW)
+  summary     String
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  alert    FraudAlert?       @relation(fields: [alertId], references: [id])
+  customer CustomerProfile   @relation(fields: [customerId], references: [id])
+  notes    FraudCaseNote[]
+}
+
+model FraudCaseNote {
+  id          String   @id @default(uuid())
+  fraudCaseId String
+  authorId    String
+  body        String
+  createdAt   DateTime @default(now())
+
+  fraudCase FraudCase @relation(fields: [fraudCaseId], references: [id])
+}
+
+model WatchlistEntry {
+  id          String        @id @default(uuid())
+  entryType   ListEntryType
+  value       String        @unique
+  reason      String
+  riskScore   Int          @default(60)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  deletedAt   DateTime?
+}
+
+model BlacklistEntry {
+  id          String        @id @default(uuid())
+  entryType   ListEntryType
+  value       String        @unique
+  reason      String
+  riskScore   Int          @default(100)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  deletedAt   DateTime?
+}
+
+model CustomerBehaviorProfile {
+  id                             String   @id @default(uuid())
+  customerId                     String   @unique
+  averageTransactionAmount       Decimal  @db.Decimal(18, 0)
+  medianTransactionAmount        Decimal  @db.Decimal(18, 0)
+  standardDeviationAmount        Decimal  @db.Decimal(18, 0)
+  averageDailyTransactionCount   Decimal  @db.Decimal(6, 2)
+  typicalStartHour               Int
+  typicalEndHour                 Int
+  commonDeviceIds                Json
+  commonBeneficiaryIds           Json
+  commonCities                   Json
+  lastCalculatedAt               DateTime @default(now())
+  createdAt                      DateTime @default(now())
+  updatedAt                      DateTime @updatedAt
+
+  customer CustomerProfile @relation(fields: [customerId], references: [id])
+}
+
+model Notification {
+  id         String   @id @default(uuid())
+  userId     String
+  title      String
+  body       String
+  readAt     DateTime?
+  createdAt  DateTime @default(now())
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  actorUserId String?
+  action      String
+  entityType  String
+  entityId    String
+  metadata    Json?
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+
+  actor User? @relation(fields: [actorUserId], references: [id])
+
+  @@index([createdAt])
+  @@index([entityType, entityId])
+}

@@ -1,0 +1,27 @@
+{
+  "name": "smartbank-guard",
+  "private": true,
+  "packageManager": "pnpm@10.6.1",
+  "scripts": {
+    "dev": "turbo dev --parallel",
+    "build": "turbo build",
+    "lint": "turbo lint",
+    "typecheck": "turbo typecheck",
+    "test": "turbo test",
+    "format": "prettier --write \"**/*.{ts,tsx,js,json,md,css,prisma,yml,yaml}\"",
+    "db:generate": "corepack pnpm --filter @smartbank/database db:generate",
+    "db:migrate": "corepack pnpm --filter @smartbank/database db:migrate",
+    "db:deploy": "corepack pnpm --filter @smartbank/database db:deploy",
+    "db:seed": "corepack pnpm --filter @smartbank/database db:seed"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "@types/node": "^22.10.2",
+    "eslint": "^9.17.0",
+    "prettier": "^3.4.2",
+    "turbo": "^2.3.3",
+    "typescript-eslint": "^8.18.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
